@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Botic with a generic I2S/DSD DAC (no I2C control), dummy codec.
+ */
+/dts-v1/;
+/plugin/;
+
+#include "botic-common.dtsi"
+
+&{/chosen} {
+	overlays {
+		BOTIC-00A0.kernel = __TIMESTAMP__;
+	};
+};
+
+&{/} {
+	botic_codec: botic-codec {
+		compatible = "botic-audio-codec";
+		status = "okay";
+	};
+};
+
+&botic_sound {
+	audio-codec = <&botic_codec>;
+	audio-codec-dai = "botic-hifi";
+};

@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Botic with an ESS Sabre32 (ES9018) DAC such as Buffalo II / IIIse,
+ * controlled over I2C1 (P9_17 SCL, P9_18 SDA) from the Hermes-BBB
+ * I2C header. DAC addresses 0x48 (and 0x49 for dual mono).
+ */
+/dts-v1/;
+/plugin/;
+
+#include "botic-common.dtsi"
+
+&{/chosen} {
+	overlays {
+		BOTIC-SABRE32-00A0.kernel = __TIMESTAMP__;
+	};
+};
+
+&ocp {
+	P9_17_pinmux { status = "disabled"; };
+	P9_18_pinmux { status = "disabled"; };
+};
+
+&am33xx_pinmux {
+	botic_i2c1_pins: botic-i2c1-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_SPI0_CS0, PIN_INPUT_PULLUP | SLEWCTRL_SLOW, MUX_MODE2)	/* P9_17 i2c1_scl */
+			AM33XX_PADCONF(AM335X_PIN_SPI0_D1, PIN_INPUT_PULLUP | SLEWCTRL_SLOW, MUX_MODE2)	/* P9_18 i2c1_sda */
+		>;
+	};
+};
+
+&i2c1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&botic_i2c1_pins>;
+	clock-frequency = <100000>;
+};
+
+&{/} {
+	sabre32_codec: sabre32-codec {
+		compatible = "sabre32-audio-codec";
+		status = "okay";
+		i2c-bus = <&i2c1>;
+	};
+};
+
+&botic_sound {
+	audio-codec = <&sabre32_codec>;
+	audio-codec-dai = "sabre32-hifi";
+};

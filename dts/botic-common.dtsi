@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Botic: McASP0 I2S/DSD output with external master clocks
+ * (Twisted Pear Hermes-BBB + Cronus) for BeagleBone Black.
+ *
+ * Shared part of BOTIC-00A0 and BOTIC-SABRE32-00A0.
+ * Converted from the Botic 7 overlays (miero/botic-dev master-v48)
+ * for 6.x BeagleBoard kernels.
+ *
+ * BBB pin mapping
+ *   P9_25  mcasp0_ahclkx   master clock IN from Cronus
+ *   P9_31  mcasp0_aclkx    bit clock
+ *   P9_29  mcasp0_fsx      LR clock (PCM)
+ *   P9_30  mcasp0_axr0     data0
+ *   P9_41  mcasp0_axr1     data1 (shared ball with P9_91, which is tri-stated)
+ *   P9_42  mcasp0_axr2     data2, pinconfig=default (shared ball with P9_92)
+ *   P9_28  mcasp0_axr2     data2, pinconfig=compat
+ *   P9_27  mcasp0_axr3     data3
+ *   P9_24  GPIO0_15        external masterclock switch (44k1 / 48k)
+ *   P9_26  GPIO0_14        I2S / DSD format switch
+ *   P9_14  GPIO1_18        cape power switch
+ *          GPIO1_27        enable of the onboard 24.576MHz oscillator
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/am33xx.h>
+
+/* Free the pins from the cape-universal pinmux helpers. */
+&ocp {
+	P9_14_pinmux { status = "disabled"; };
+	P9_24_pinmux { status = "disabled"; };
+	P9_25_pinmux { status = "disabled"; };
+	P9_26_pinmux { status = "disabled"; };
+	P9_27_pinmux { status = "disabled"; };
+	P9_28_pinmux { status = "disabled"; };
+	P9_29_pinmux { status = "disabled"; };
+	P9_30_pinmux { status = "disabled"; };
+	P9_31_pinmux { status = "disabled"; };
+	P9_41_pinmux { status = "disabled"; };
+	P9_42_pinmux { status = "disabled"; };
+	P9_91_pinmux { status = "disabled"; };
+	P9_92_pinmux { status = "disabled"; };
+};
+
+&am33xx_pinmux {
+	/*
+	 * Botic 7 pin setup: the pins belong to the botic card node, which
+	 * selects "default" (AXR2 on P9_42) or "compat" (AXR2 on P9_28, as on
+	 * the original BBB, also wired to the HDMI transmitter) according to
+	 * the snd_soc_botic.pinconfig option. McASP pins are configured as
+	 * input+output (0x28) so that the driver can also use them as GPIOs.
+	 */
+	botic_cape_common_pins: botic-cape-common-pins {
+		pinctrl-single,pins = <
+			/* onboard 24.576MHz oscillator control */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A11, PIN_OUTPUT_PULLDOWN, MUX_MODE7)	/* gpio1_27 */
+			/* card power switch */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A2, PIN_OUTPUT_PULLDOWN, MUX_MODE7)	/* P9_14 gpio1_18 */
+			/* external masterclock switch */
+			AM33XX_PADCONF(AM335X_PIN_UART1_TXD, PIN_OUTPUT_PULLDOWN, MUX_MODE7)	/* P9_24 gpio0_15 */
+			/* DSD format switch */
+			AM33XX_PADCONF(AM335X_PIN_UART1_RXD, PIN_OUTPUT_PULLDOWN, MUX_MODE7)	/* P9_26 gpio0_14 */
+			/* master clock */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKX, PIN_INPUT, MUX_MODE0)	/* P9_25 */
+			/* bitclock */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_ACLKX, PIN_INPUT, MUX_MODE0)	/* P9_31 */
+			/* wordclock */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSX, PIN_INPUT, MUX_MODE0)	/* P9_29 */
+			/* data pins */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR0, PIN_INPUT, MUX_MODE0)	/* P9_30 axr0 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR1, PIN_INPUT, MUX_MODE0)	/* P9_41B axr1 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSR, PIN_INPUT, MUX_MODE2)	/* P9_27 axr3 */
+			/* disable CLKOUT2 to allow usage of mcasp0_axr1 on P9_41 */
+			AM33XX_PADCONF(AM335X_PIN_XDMA_EVENT_INTR1, PIN_INPUT, MUX_MODE7)	/* P9_41A gpio0_20 */
+		>;
+	};
+
+	botic_cape_default_pins: botic-cape-default-pins {
+		/* this configuration will allow to use AHCLKR in asynchronous mode later */
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_ACLKR, PIN_INPUT, MUX_MODE2)	/* P9_42B axr2 */
+			/* disable eCAP0_in_PWM0_out to allow usage of mcasp0_axr2 on P9_42 */
+			AM33XX_PADCONF(AM335X_PIN_ECAP0_IN_PWM0_OUT, PIN_INPUT, MUX_MODE7)	/* P9_42A gpio0_7 */
+		>;
+	};
+
+	botic_cape_compat_pins: botic-cape-compat-pins {
+		/* compatible with original BBB setup, this output is connected also to HDMI transmitter */
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKR, PIN_INPUT, MUX_MODE2)	/* P9_28 axr2 */
+		>;
+	};
+};
+
+/* Enable McASP. Default parameters can be changed during run-time. */
+&mcasp0 {
+	#sound-dai-cells = <0>;
+	status = "okay";
+	op-mode = <0>;		/* MCASP_IIS_MODE */
+	tdm-slots = <2>;
+	serial-dir = <1 1 1 1>;	/* 0: INACTIVE, 1: TX, 2: RX */
+	tx-num-evt = <16>;
+	rx-num-evt = <1>;
+	autogpio-mask = <0>;
+	autogpio-muted = <0>;
+	autogpio-playing = <0>;
+};
+
+&{/} {
+	botic_sound: botic {
+		compatible = "botic-audio-card";
+		status = "okay";
+
+		pinctrl-names = "init", "default", "compat";
+		pinctrl-0 = <&botic_cape_common_pins>;
+		pinctrl-1 = <&botic_cape_common_pins &botic_cape_default_pins>;
+		pinctrl-2 = <&botic_cape_common_pins &botic_cape_compat_pins>;
+
+		audio-port = <&mcasp0>;
+
+		int-masterclk-enable-gpios = <&gpio1 27 GPIO_ACTIVE_HIGH>;
+		ext-masterclk-switch-gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
+		dsd-format-switch-gpios = <&gpio0 14 GPIO_ACTIVE_HIGH>;
+		card-power-switch-gpios = <&gpio1 18 GPIO_ACTIVE_HIGH>;
+	};
+};
