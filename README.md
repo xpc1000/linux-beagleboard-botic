@@ -2,8 +2,8 @@
 
 Out-of-tree build of the **Botic 7** ALSA driver for the BeagleBone Black
 (McASP0 I2S / DSD / S/PDIF output, external master clocks), for use with
-Twisted Pear **Hermes-BBB + Cronus** and an I2C-controlled
-**Buffalo IIIse (ES9018)** DAC.
+Twisted Pear **Hermes-BBB + Cronus** and an I2S DAC such as the
+**Buffalo 9028 (ES9028)** or the older **Buffalo IIIse (ES9018)**.
 
 No kernel recompile is needed. You build five modules against the headers
 of the running kernel, plus one device tree overlay.
@@ -11,8 +11,8 @@ of the running kernel, plus one device tree overlay.
 | Module | Source | Purpose |
 |---|---|---|
 | `snd-soc-botic` | `src/botic-card.c` | Machine driver: serconfig routing, clock switching (44k1/48k), DSD switch, card power |
-| `snd-soc-sabre32` | `src/sabre32.c` | ES9018 control over I2C (volume, filters, DPLL, SPDIF input, ...) |
-| `snd-soc-botic-codec` | `src/botic-codec.c` | Dummy codec for DACs without I2C control |
+| `snd-soc-sabre32` | `src/sabre32.c` | ES9018 (Buffalo II/III) control over I2C (volume, filters, DPLL, SPDIF input, ...). **ES9018 only.** |
+| `snd-soc-botic-codec` | `src/botic-codec.c` | Plain codec for DACs that run on their own controller (Buffalo 9028/9038, ...) or without I2C |
 | `snd-soc-davinci-mcasp` | stock McASP driver + `mcasp/apply-botic7.py` | Replaces the kernel's McASP module: DSD, S/PDIF on the I2S port, run-time serializer map, autogpio mute |
 | `snd-soc-ti-edma` | stock EDMA PCM + `mcasp/apply-botic7.py` | Replaces the kernel's module: 24x larger DMA buffers (DSD512) |
 
@@ -96,10 +96,21 @@ modinfo snd-soc-davinci-mcasp | grep -E 'filename|description'
 
 ## 3. Enable the overlay
 
-Edit `/boot/uEnv.txt`:
+Pick the overlay for your DAC:
+
+| DAC | Overlay |
+|---|---|
+| Buffalo 9028 / 9038, or any DAC with its own controller or no I2C | `BOTIC-00A0.dtbo` |
+| Buffalo II / IIIse (ES9018) driven by the BeagleBone over I2C | `BOTIC-SABRE32-00A0.dtbo` |
+
+`BOTIC-00A0` is what the old Botic 7 images used with `am335x-boneblack-botic.dtb`.
+Do **not** use the SABRE32 overlay with an ES9028/ES9038: the sabre32 driver
+writes ES9018 register values, and the ES9028 has a different register map.
+
+Edit `/boot/uEnv.txt` (example for the Buffalo 9028):
 
 ```ini
-uboot_overlay_addr0=/lib/firmware/BOTIC-SABRE32-00A0.dtbo
+uboot_overlay_addr0=/lib/firmware/BOTIC-00A0.dtbo
 
 # HDMI audio/video use McASP0 and the onboard 24.576 MHz oscillator
 disable_uboot_overlay_video=1
@@ -109,10 +120,13 @@ disable_uboot_overlay_audio=1
 enable_uboot_cape_universal=1
 ```
 
-Use `BOTIC-00A0.dtbo` instead if your DAC is not controlled over I2C.
+Remove the old `uname_r=...-botic7...` and `dtb=am335x-boneblack-botic.dtb`
+lines if you copy settings from an old Botic image: the stock kernel and
+device tree are used now, plus the overlay.
 
-Module options go in `/etc/modprobe.d/botic.conf`. For a Cronus with
-45.1584 / 49.152 MHz clocks, for example:
+Module options go in `/etc/modprobe.d/botic.conf`. Copy the values your old
+Botic system used (`cat /sys/module/snd_soc_botic/parameters/*` on the old
+system). For a Cronus with 45.1584 / 49.152 MHz clocks, for example:
 
 ```
 options snd_soc_botic clk_44k1=45158400 clk_48k=49152000 serconfig=MMMM
@@ -121,26 +135,53 @@ options snd_soc_botic clk_44k1=45158400 clk_48k=49152000 serconfig=MMMM
 Reboot, then check:
 
 ```sh
-ls /proc/device-tree/chosen/overlays/      # BOTIC-SABRE32-00A0.kernel
+ls /proc/device-tree/chosen/overlays/      # BOTIC-00A0.kernel (or BOTIC-SABRE32-00A0.kernel)
 dmesg | grep -iE 'botic|sabre|mcasp'       # "using 'default' pinconfig", "48k ext, 44k1 ext, use format switch"
 aplay -l                                    # card "Botic"
-amixer -c Botic                             # Sabre32 controls
+amixer -c Botic                             # Sabre32 controls (SABRE32 overlay only)
+speaker-test -D hw:Botic,0 -c 2 -r 44100 -F S16_LE
 speaker-test -D hw:Botic,0 -c 2 -r 44100 -F S32_LE
 speaker-test -D hw:Botic,0 -c 2 -r 48000 -F S32_LE   # clock switch to 48k
 ```
 
-## 4. MPD
+## 4. MPD (bit-perfect)
+
+Debian 12 ships MPD 0.23, Debian 13 ships MPD 0.24. Both work.
 
 ```
 audio_output {
     type            "alsa"
     name            "Botic"
     device          "hw:Botic,0"
-    mixer_type      "hardware"
-    mixer_control   "Master"
+    mixer_type      "none"       # bit-perfect: set the volume on the DAC or preamp
     dop             "no"         # native DSD (DSD_U32_LE) via the format switch
+    auto_resample   "no"
+    auto_channels   "no"
+    auto_format     "no"
 }
+replaygain          "off"
 ```
+
+* **Volume.** With `mixer_type "software"`, every volume setting below 100%
+  recalculates the samples. MPD before 0.22 also adds dither noise at the
+  16-bit level when it does this to 16-bit files, which can be heard as a
+  hiss behind quiet 16-bit recordings (24-bit files are not affected).
+  `"none"` keeps the data untouched. With the Buffalo 9028, use its own volume
+  control. If you need volume in MPD, `"software"` on MPD 0.22 or later
+  is much cleaner, but it is no longer bit-perfect below 100%.
+  With the SABRE32 overlay (ES9018) you can use `mixer_type "hardware"`
+  and `mixer_control "Master"`: the DAC changes the volume, and the data stays bit-perfect.
+* **No `format` line.** The driver accepts 16, 24 and 32 bit as they are. A
+  line like `format "*:32:2"` is harmless for PCM (16 bit gets zero padding),
+  but on current MPD it also turns DSD into PCM.
+* **Drop old options** from the Botic 7 images: `dsd_usb`, `dsd_native`,
+  `dsd_native_type`, `priority` and `period_time`. Current MPD handles native
+  DSD with `dop "no"`, and `period_time "1"` asks for the smallest possible
+  period, which only adds interrupt load.
+
+With upmpdcli and BubbleUPnP, the volume slider has no effect when
+`mixer_type` is `"none"`. Also check that BubbleUPnP does not transcode
+or apply its own ReplayGain to Tidal streams.
 
 ## Module options (`snd_soc_botic`, unchanged from Botic 7)
 
