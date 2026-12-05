@@ -166,9 +166,11 @@ replaygain          "off"
   recalculates the samples. MPD before 0.22 also adds dither noise at the
   16-bit level when it does this to 16-bit files, which can be heard as a
   hiss behind quiet 16-bit recordings (24-bit files are not affected).
-  `"none"` keeps the data untouched. With the Buffalo 9028, use its own volume
-  control. If you need volume in MPD, `"software"` on MPD 0.22 or later
-  is much cleaner, but it is no longer bit-perfect below 100%.
+  `"none"` keeps the data untouched, if the volume is set on the DAC or a
+  preamp. If you control the volume from a UPnP app such as BubbleUPnP, use
+  `"software"` on MPD 0.22 or later. It turns 16-bit samples into 24-bit
+  before scaling them, so the dither sits near -144 dB instead of -96 dB.
+  That output is not bit-perfect below 100%, but the change is inaudible.
   With the SABRE32 overlay (ES9018) you can use `mixer_type "hardware"`
   and `mixer_control "Master"`: the DAC changes the volume, and the data stays bit-perfect.
 * **No `format` line.** The driver accepts 16, 24 and 32 bit as they are. A
