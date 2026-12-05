@@ -74,7 +74,7 @@ sudo apt install build-essential device-tree-compiler python3 wget \
 ## 2. Build and install
 
 ```sh
-git clone -b botic7-6.12 https://github.com/xpc1000/linux-beagleboard-botic botic
+git clone --depth 1 -b botic7-6.12 https://github.com/xpc1000/linux-beagleboard-botic botic
 cd botic
 make                 # downloads McASP/EDMA sources for your exact kernel and applies Botic 7
 sudo make install    # modules go to /lib/modules/$(uname -r)/updates/
@@ -83,13 +83,19 @@ sudo cp dts/BOTIC-SABRE32-00A0.dtbo /lib/firmware/
 ```
 
 `make` needs internet once, to fetch `sound/soc/ti/` sources for your kernel
-version from github.com/beagleboard/linux. Without network it falls back to
-the bundled 6.12.34 copy and prints a warning.
+version: from github.com/beagleboard/linux for the TI kernels (`-ti-arm32-`),
+or from the mainline stable tree for the `-bone` kernels (for example
+`6.12.45-bone34`, which the current images ship). Without network it falls back
+to the bundled 6.12.34 copy and prints a warning. For 6.12 kernels that copy is
+identical to the 6.12.45 sources.
+
+`sudo make install` may print `missing 'System.map' file. Skipping depmod`.
+That is harmless: the Makefile runs `depmod` itself right after.
 
 Check that the Botic McASP module replaces the stock one:
 
 ```sh
-modinfo snd-soc-davinci-mcasp | grep -E 'filename|description'
+/sbin/modinfo snd-soc-davinci-mcasp | grep -E 'filename|description'
 # filename: /lib/modules/.../updates/snd-soc-davinci-mcasp.ko
 # description: TI DAVINCI McASP SoC Interface (Botic 7)
 ```

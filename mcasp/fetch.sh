@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 #
 # Fetch the McASP and EDMA PCM driver sources that match the target kernel
-# from the BeagleBoard.org kernel tree and apply the Botic 7 changes.
+# from the BeagleBoard.org or mainline stable kernel tree and apply the Botic 7 changes.
 #
 #   mcasp/fetch.sh [kernel-release]     (default: uname -r)
 #
@@ -14,24 +14,29 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ORIG="$HERE/orig"
 GEN="$HERE/gen"
 FILES="davinci-mcasp.c davinci-mcasp.h edma-pcm.c edma-pcm.h sdma-pcm.h udma-pcm.h"
-BASE="https://raw.githubusercontent.com/beagleboard/linux/v${KVER}/sound/soc/ti"
+UPSTREAM=${KVER%%-*}	# 6.12.45-bone34 -> 6.12.45
+
+# 1. BeagleBoard TI kernel tag (e.g. 6.12.34-ti-arm32-r12)
+# 2. mainline stable tag, for the "bone" kernels (e.g. 6.12.45-bone34),
+#    which are built from mainline stable
+fetch() {
+	for f in $FILES; do
+		if ! wget -q -O "$ORIG/$f" "$1/$f" 2>/dev/null && \
+		   ! curl -fsSL -o "$ORIG/$f" "$1/$f" 2>/dev/null; then
+			return 1
+		fi
+	done
+}
 
 rm -rf "$ORIG" "$GEN"
 mkdir -p "$ORIG" "$GEN"
 
-ok=1
-for f in $FILES; do
-	if ! wget -q -O "$ORIG/$f" "$BASE/$f" 2>/dev/null && \
-	   ! curl -fsSL -o "$ORIG/$f" "$BASE/$f" 2>/dev/null; then
-		ok=0
-		break
-	fi
-done
-
-if [ "$ok" = 1 ]; then
+if fetch "https://raw.githubusercontent.com/beagleboard/linux/v${KVER}/sound/soc/ti"; then
 	echo "mcasp: using BeagleBoard sources for v${KVER}"
+elif fetch "https://raw.githubusercontent.com/gregkh/linux/v${UPSTREAM}/sound/soc/ti"; then
+	echo "mcasp: using mainline stable sources for v${UPSTREAM}"
 else
-	echo "mcasp: WARNING: could not download McASP sources for v${KVER}," >&2
+	echo "mcasp: WARNING: could not download McASP sources for ${KVER}," >&2
 	echo "mcasp:          falling back to bundled 6.12.34-ti-arm32-r12 copy" >&2
 	cp "$HERE"/vendor/* "$ORIG/"
 fi
