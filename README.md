@@ -124,7 +124,9 @@ Remove the old `uname_r=...-botic7...` and `dtb=am335x-boneblack-botic.dtb`
 lines if you copy settings from an old Botic image: the stock kernel and
 device tree are used now, plus the overlay.
 
-Module options go in `/etc/modprobe.d/botic.conf`. Copy the values your old
+The defaults match a stock Botic 7 setup (22.5792 / 24.576 MHz clocks, both
+external, serconfig `MMMM`), so most setups need no options at all.
+Otherwise, module options go in `/etc/modprobe.d/botic.conf`. Copy the values your old
 Botic system used (`cat /sys/module/snd_soc_botic/parameters/*` on the old
 system). For a Cronus with 45.1584 / 49.152 MHz clocks, for example:
 
