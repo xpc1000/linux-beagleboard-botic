@@ -113,18 +113,29 @@ Pick the overlay for your DAC:
 Do **not** use the SABRE32 overlay with an ES9028/ES9038: the sabre32 driver
 writes ES9018 register values, and the ES9028 has a different register map.
 
-Edit `/boot/uEnv.txt` (example for the Buffalo 9028):
+Edit `/boot/uEnv.txt` (example for the Buffalo 9028). Keep the image's own
+`uname_r=`, `console=` and `cmdline=` lines, and set:
 
 ```ini
+enable_uboot_overlays=1
+dtb=am335x-boneblack-uboot.dtb
 uboot_overlay_addr0=/lib/firmware/BOTIC-00A0.dtbo
 
 # HDMI audio/video use McASP0 and the onboard 24.576 MHz oscillator
 disable_uboot_overlay_video=1
 disable_uboot_overlay_audio=1
 
-# keep cape universal enabled (the overlay frees the pins it needs)
-enable_uboot_cape_universal=1
+# the -bone kernels have no am335x-boneblack-uboot-univ.dtb: leave this off
+#enable_uboot_cape_universal=1
+#uboot_overlay_pru=AM335X-PRU-UIO-00A0.dtbo
 ```
+
+`enable_uboot_overlays=1` is required: without it U-Boot ignores every
+`uboot_overlay_*` line. `dtb=am335x-boneblack-uboot.dtb` is the BBB device
+tree without HDMI, so nothing else claims McASP0. Check which device tree
+was booted with `cat /proc/device-tree/chosen/base_dtb`.
+On the `-ti-arm32` kernels, `am335x-boneblack-uboot-univ.dtb` with
+`enable_uboot_cape_universal=1` works too; the overlay frees the pins it needs.
 
 Remove the old `uname_r=...-botic7...` and `dtb=am335x-boneblack-botic.dtb`
 lines if you copy settings from an old Botic image: the stock kernel and
