@@ -34,4 +34,18 @@
 #define SND_SOC_DAIFMT_DIT	8
 #endif
 
+/*
+ * Since 6.0 the McASP (like every CPU DAI) reads the clock provider bits of
+ * set_fmt() from its own point of view (BP_FP = "I drive BCLK and LRCLK"),
+ * while Botic's dai_format option keeps the classic codec point of view
+ * (CBS_CFS = "codec is slave", i.e. the BeagleBone is clock master).
+ * Flip the provider bits for the CPU DAI, as snd_soc_runtime_set_dai_fmt()
+ * does. Before 6.0 the McASP took the codec point of view directly.
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
+#define botic_cpu_dai_fmt(fmt)	snd_soc_daifmt_clock_provider_flipped(fmt)
+#else
+#define botic_cpu_dai_fmt(fmt)	(fmt)
+#endif
+
 #endif /* __BOTIC_COMPAT_H */

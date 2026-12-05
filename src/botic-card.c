@@ -184,7 +184,7 @@ static int botic_hw_params(struct snd_pcm_substream *substream,
 		return ret;
 
 	/* set cpu DAI configuration */
-	ret = snd_soc_dai_set_fmt(cpu_dai, ser_setup.dai_fmt);
+	ret = snd_soc_dai_set_fmt(cpu_dai, botic_cpu_dai_fmt(ser_setup.dai_fmt));
 	if (ret < 0)
 		return ret;
 
