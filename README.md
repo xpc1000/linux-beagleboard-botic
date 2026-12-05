@@ -67,7 +67,7 @@ port was built against. Then:
 ```sh
 uname -r                       # e.g. 6.12.34-ti-arm32-r12
 sudo apt update
-sudo apt install build-essential device-tree-compiler python3 wget \
+sudo apt install build-essential device-tree-compiler python3 wget alsa-utils \
                  linux-headers-$(uname -r)
 ```
 
