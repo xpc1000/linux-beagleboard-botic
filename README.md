@@ -41,6 +41,10 @@ of the running kernel, plus one device tree overlay.
 * Fix: in botic7 the McASP driver forgot the DIT format between the card's
   `set_fmt()` and its own `hw_params()`, so S/PDIF only worked if nothing had
   been played as I2S before. The DIT format is now remembered.
+* Fix: since 6.0 the McASP reads the clock provider bits of `set_fmt()` from
+  its own point of view. The `dai_format` option keeps the Botic 7 (codec)
+  meaning, and the card flips it for the McASP. Without this the McASP waits
+  for external clocks, `aplay` fails with an I/O error and the DAC does not lock.
 * Fix: two `pm_runtime` reference leaks on McASP `set_clkdiv()` error paths.
 * The autogpio DT values move from platform data (another botic kernel patch)
   into the McASP driver itself; the DT property names are unchanged.
@@ -50,11 +54,20 @@ of the running kernel, plus one device tree overlay.
 
 ## What was tested
 
-* Cross-compiled with no warnings (`W=1`) against BeagleBoard kernel
-  `v6.12.34-ti-arm32-r12` (`bb.org_defconfig`), linked against the full kernel
-  `Module.symvers` (no unresolved symbols).
-* Both overlays apply to `am335x-boneblack-uboot-univ.dtb` with `fdtoverlay`.
-* **Not tested on hardware.** Please report what `dmesg` says.
+**Tested on hardware** (December 2026): BeagleBone Black rev C, Hermes-BBB,
+Cronus with 22.5792 / 24.576 MHz clocks, Buffalo 9028 (ES9028) with
+`BOTIC-00A0.dtbo`, image "Debian 12.11 IoT (v6.12.x)", kernel `6.12.45-bone34`,
+MPD 0.23 (software mixer) and upmpdcli, controlled by BubbleUPnP.
+
+* PCM 44.1k/16, 88.2k/24, 192k/24 and 352.8k/24 from Tidal and MinimServer
+  play correctly. The DAC locks, and the 16-bit background noise heard with
+  MPD 0.19 on the old Botic 7 image is gone.
+* Not tested yet: DSD, S/PDIF output (`serconfig` `S`), the SABRE32 overlay
+  (ES9018), the `-ti-arm32` kernels, Debian 13.
+
+Build checks: no warnings with `W=1` against `v6.12.34-ti-arm32-r12`, linked
+against the full kernel `Module.symvers`. Both overlays apply with
+`fdtoverlay` to `am335x-boneblack-uboot.dtb` and `am335x-boneblack-uboot-univ.dtb`.
 
 ## 1. Prepare the BeagleBone
 
@@ -65,11 +78,15 @@ from https://www.beagleboard.org/distros. It already runs the 6.12 kernel this
 port was built against. Then:
 
 ```sh
-uname -r                       # e.g. 6.12.34-ti-arm32-r12
+uname -r                       # e.g. 6.12.45-bone34
 sudo apt update
 sudo apt install build-essential device-tree-compiler python3 wget alsa-utils \
                  linux-headers-$(uname -r)
 ```
+
+If you boot from microSD and the eMMC still holds an old bootloader, you have
+to hold the S2 button at every power-up. See
+[Booting from microSD without S2](#booting-from-microsd-without-s2) below.
 
 ## 2. Build and install
 
@@ -163,16 +180,28 @@ speaker-test -D hw:Botic,0 -c 2 -r 44100 -F S32_LE
 speaker-test -D hw:Botic,0 -c 2 -r 48000 -F S32_LE   # clock switch to 48k
 ```
 
-## 4. MPD (bit-perfect)
+## 4. MPD and upmpdcli
 
-Debian 12 ships MPD 0.23, Debian 13 ships MPD 0.24. Both work.
+Debian 12 ships MPD 0.23 (Debian 13: 0.24). upmpdcli is not in Debian; install
+it from its author's repository (https://lesbonscomptes.com/upmpdcli/pages/downloads.html,
+ARM list "Raspbian/Debian 12.x Bookworm"):
+
+```sh
+sudo wget -O /usr/share/keyrings/lesbonscomptes.gpg https://lesbonscomptes.com/pages/lesbonscomptes.gpg
+sudo wget -O /etc/apt/sources.list.d/upmpdcli-rbookworm.list https://lesbonscomptes.com/upmpdcli/pages/upmpdcli-rbookworm.list
+sudo apt update
+sudo apt install mpd upmpdcli
+sudo systemctl enable --now mpd upmpdcli
+```
+
+`/etc/mpd.conf` output section (this is the tested setup):
 
 ```
 audio_output {
     type            "alsa"
     name            "Botic"
     device          "hw:Botic,0"
-    mixer_type      "none"       # bit-perfect: set the volume on the DAC or preamp
+    mixer_type      "software"   # volume from BubbleUPnP; "none" = bit-perfect
     dop             "no"         # native DSD (DSD_U32_LE) via the format switch
     auto_resample   "no"
     auto_channels   "no"
@@ -181,28 +210,54 @@ audio_output {
 replaygain          "off"
 ```
 
-* **Volume.** With `mixer_type "software"`, every volume setting below 100%
-  recalculates the samples. MPD before 0.22 also adds dither noise at the
-  16-bit level when it does this to 16-bit files, which can be heard as a
-  hiss behind quiet 16-bit recordings (24-bit files are not affected).
-  `"none"` keeps the data untouched, if the volume is set on the DAC or a
-  preamp. If you control the volume from a UPnP app such as BubbleUPnP, use
-  `"software"` on MPD 0.22 or later. It turns 16-bit samples into 24-bit
-  before scaling them, so the dither sits near -144 dB instead of -96 dB.
-  That output is not bit-perfect below 100%, but the change is inaudible.
-  With the SABRE32 overlay (ES9018) you can use `mixer_type "hardware"`
-  and `mixer_control "Master"`: the DAC changes the volume, and the data stays bit-perfect.
+* **Volume.** `mixer_type "none"` leaves the data untouched, if the volume is set
+  on the DAC or a preamp. To control the volume from a UPnP app such as
+  BubbleUPnP, use `"software"`. On MPD 0.22 and later it turns 16-bit samples
+  into 24-bit before scaling them, so the dither sits near -144 dB. Older MPD
+  (0.19 on the Botic 7 images) dithered at the 16-bit level, which was heard as
+  background noise on quiet 16-bit recordings. Below 100% the output is not
+  bit-perfect, but the change is inaudible. With the SABRE32 overlay (ES9018)
+  you can use `mixer_type "hardware"` and `mixer_control "Master"` instead.
 * **No `format` line.** The driver accepts 16, 24 and 32 bit as they are. A
-  line like `format "*:32:2"` is harmless for PCM (16 bit gets zero padding),
-  but on current MPD it also turns DSD into PCM.
+  line like `format "*:32:2"` also turns DSD into PCM on current MPD.
 * **Drop old options** from the Botic 7 images: `dsd_usb`, `dsd_native`,
-  `dsd_native_type`, `priority` and `period_time`. Current MPD handles native
-  DSD with `dop "no"`, and `period_time "1"` asks for the smallest possible
-  period, which only adds interrupt load.
+  `dsd_native_type`, `priority` and `period_time`.
 
-With upmpdcli and BubbleUPnP, the volume slider has no effect when
-`mixer_type` is `"none"`. Also check that BubbleUPnP does not transcode
-or apply its own ReplayGain to Tidal streams.
+Check what reaches the driver while a track plays:
+
+```sh
+cat /proc/asound/Botic/pcm0p/sub0/hw_params
+```
+
+**upmpdcli.** Set `friendlyname` in `/etc/upmpdcli.conf`. Since upmpdcli 1.5
+the plain UPnP/AV interface shows up as a second renderer named
+`<friendlyname>-UPnP/AV`. OpenHome control points such as BubbleUPnP don't
+need it: set `upnpav = 0` (BubbleUPnP may keep showing it for a while).
+If the renderer is missing after a reboot, let upmpdcli wait for the network:
+
+```sh
+sudo mkdir -p /etc/systemd/system/upmpdcli.service.d
+printf '[Unit]\nWants=network-online.target\nAfter=network-online.target\n' | sudo tee /etc/systemd/system/upmpdcli.service.d/wait-network.conf
+sudo systemctl enable systemd-networkd-wait-online.service
+sudo systemctl daemon-reload
+```
+
+## Booting from microSD without S2
+
+The boot ROM prefers a bootloader on the eMMC. If the eMMC holds an old image,
+the board boots it unless S2 is held. To boot the microSD on its own, erase
+the eMMC bootloader area (128 KB to 4 MB). Run these from the microSD system,
+and check first that `lsblk` shows the microSD as `mmcblk0` (mounted on `/`) and
+the eMMC as `mmcblk1`, and that `sudo fdisk -l /dev/mmcblk1` shows the first
+partition starting at sector 8192 or later:
+
+```sh
+sudo dd if=/dev/mmcblk1 of=/home/debian/emmc-first4M.img bs=1M count=4   # backup
+sudo dd if=/dev/zero of=/dev/mmcblk1 bs=128k seek=1 count=31 && sync     # erase
+```
+
+The partition table and the old files on the eMMC stay. To restore:
+`sudo dd if=/home/debian/emmc-first4M.img of=/dev/mmcblk1 bs=128k skip=1 seek=1 count=31 && sync`.
 
 ## Module options (`snd_soc_botic`, unchanged from Botic 7)
 
