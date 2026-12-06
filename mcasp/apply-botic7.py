@@ -38,6 +38,15 @@ def sub_once(src, pattern, repl, what, flags=0):
     return new
 
 
+def sub_first(src, alternatives, what):
+    """Apply the first (pattern, repl) pair that matches exactly once."""
+    for pattern, repl in alternatives:
+        new, n = re.subn(pattern, repl, src, count=1)
+        if n == 1:
+            return new
+    sys.exit(f"apply-botic7: could not find anchor for: {what}")
+
+
 def func_span(s, header):
     start = s.index(header)
     end = s.index("\n}\n", start) + 3
@@ -96,18 +105,25 @@ def patch_mcasp(s):
         "\t\tif (div < 1 || div > 32) {\n"
         "\t\t\tpm_runtime_put(mcasp->dev);\n\t\t\treturn -EINVAL;\n\t\t}\n",
         "set_clkdiv BCLK")
-    body = sub_once(body,
-        r"\tdefault:\n\t\treturn -EINVAL;\n\t\}",
-        "\tdefault:\n\t\tpm_runtime_put(mcasp->dev);\n\t\treturn -EINVAL;\n\t}",
-        "set_clkdiv default (pm_runtime leak)")
+    # fixed upstream in later kernels
+    if not re.search(r"\tdefault:\n\t\tpm_runtime_put\(mcasp->dev\);\n\t\treturn -EINVAL;", body):
+        body = sub_once(body,
+            r"\tdefault:\n\t\treturn -EINVAL;\n\t\}",
+            "\tdefault:\n\t\tpm_runtime_put(mcasp->dev);\n\t\treturn -EINVAL;\n\t}",
+            "set_clkdiv default (pm_runtime leak)")
     s = s[:st] + body + s[en:]
 
     # ---- mcasp_common_hw_param() ----------------------------------------
     st, en = func_span(s, "static int mcasp_common_hw_param(")
     body = s[st:en]
-    body = sub_once(body, r"u8 slots = mcasp->tdm_slots;",
-        "u8 slots = mcasp->dsd_mode[stream] ? 1 : mcasp->tdm_slots; /* BOTIC7 */",
-        "slots")
+    body = sub_first(body, [
+        (r"u8 slots = mcasp->tdm_slots;",
+         "u8 slots = mcasp->dsd_mode[stream] ? 1 : mcasp->tdm_slots; /* BOTIC7 */"),
+        # 6.19+: separate TX/RX slot counts
+        (r"\tslots = mcasp_get_tdm_slots\(mcasp, stream\);",
+         "\tslots = mcasp->dsd_mode[stream] ? 1 :\n"
+         "\t\tmcasp_get_tdm_slots(mcasp, stream); /* BOTIC7 */"),
+        ], "slots")
     body = sub_once(body, r"(\tu32 reg;\n)",
         r"\1\tu32 disable_pins, disable_pins_mask;\n", "locals")
     body = sub_once(body,
@@ -186,7 +202,7 @@ def patch_mcasp(s):
     st, en = func_span(s, "static int davinci_mcasp_hw_params(")
     body = s[st:en]
     body = sub_once(body,
-        r"(\tint ret;\n\n)(\tswitch \(params_format\(params\)\) \{)",
+        r"(\tint ret;\n(?:\tunsigned int sysclk_freq = [^\n]*\n)?\n)(\tswitch \(params_format\(params\)\) \{)",
         r"\1\tmcasp->dsd_mode[substream->stream] = is_dsd(params_format(params));\n\n"
         "\t/* BOTIC7: mute the autogpio outputs during reconfiguration */\n"
         "\tret = davinci_mcasp_mute_stream(cpu_dai, 1, substream->stream);\n"
@@ -310,14 +326,14 @@ static const struct snd_soc_dai_ops davinci_mcasp_dai_ops = {'''
 
     # ---- DT: autogpio-* -------------------------------------------------------
     s = sub_once(s,
-        r"(\tif \(of_property_read_u32\(np, \"auxclk-fs-ratio\", &val\) == 0\)\n\t\tmcasp->auxclk_fs_ratio = val;\n)",
-        r"\1\n\t/* BOTIC7 */\n"
+        r"(\n)(\tif \(of_property_read_u32\(np, \"auxclk-fs-ratio\", &val\) == 0\))",
+        r"\1\t/* BOTIC7 */\n"
         "\tif (of_property_read_u32(np, \"autogpio-mask\", &val) == 0)\n"
         "\t\tmcasp->autogpio_mask = val;\n"
         "\tif (of_property_read_u32(np, \"autogpio-muted\", &val) == 0)\n"
         "\t\tmcasp->autogpio_muted = val;\n"
         "\tif (of_property_read_u32(np, \"autogpio-playing\", &val) == 0)\n"
-        "\t\tmcasp->autogpio_playing = val;\n",
+        "\t\tmcasp->autogpio_playing = val;\n\n\\2",
         "get_config autogpio")
 
     s = s.replace('MODULE_DESCRIPTION("TI DAVINCI McASP SoC Interface");',

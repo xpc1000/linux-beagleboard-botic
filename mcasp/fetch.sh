@@ -7,7 +7,7 @@
 #   mcasp/fetch.sh [kernel-release]     (default: uname -r)
 #
 # If the download fails (no network, unknown version) the copy bundled in
-# mcasp/vendor/ (BeagleBoard 6.12.34-ti-arm32-r12) is used instead.
+# mcasp/vendor/ (BeagleBoard 6.12.34-ti-arm32-r12) is used instead, for 6.12 kernels only.
 set -e
 KVER=${1:-$(uname -r)}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -36,6 +36,14 @@ if fetch "https://raw.githubusercontent.com/beagleboard/linux/v${KVER}/sound/soc
 elif fetch "https://raw.githubusercontent.com/gregkh/linux/v${UPSTREAM}/sound/soc/ti"; then
 	echo "mcasp: using mainline stable sources for v${UPSTREAM}"
 else
+	case "$KVER" in
+	6.12.*) ;;
+	*)
+		echo "mcasp: ERROR: could not download McASP sources for ${KVER}," >&2
+		echo "mcasp:        and the bundled copy only fits 6.12 kernels." >&2
+		echo "mcasp:        Check the network and run make again." >&2
+		exit 1 ;;
+	esac
 	echo "mcasp: WARNING: could not download McASP sources for ${KVER}," >&2
 	echo "mcasp:          falling back to bundled 6.12.34-ti-arm32-r12 copy" >&2
 	cp "$HERE"/vendor/* "$ORIG/"

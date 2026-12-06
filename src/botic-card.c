@@ -43,7 +43,7 @@ static char *serconfig = "MMMM";
 
 static int ext_masterclk = ENABLE_EXT_MASTERCLK_44K1 | ENABLE_EXT_MASTERCLK_48K;
 static int dsd_format_switch = ENABLE_DSD_FORMAT_SWITCH;
-static int dai_format = SND_SOC_DAIFMT_CBS_CFS | SND_SOC_DAIFMT_NB_NF |
+static int dai_format = SND_SOC_DAIFMT_CBC_CFC | SND_SOC_DAIFMT_NB_NF |
 			SND_SOC_DAIFMT_I2S;
 
 static int clk_44k1 = 22579200;
@@ -204,7 +204,7 @@ static int botic_hw_params(struct snd_pcm_substream *substream,
 			/* 44k1 clock is disabled now, we can enable onboard clock */
 			botic_gpio_set(priv->int_masterclk_enable, 1);
 		}
-	} else if ((dai_format & SND_SOC_DAIFMT_CBM_CFM) == 0) {
+	} else if ((dai_format & SND_SOC_DAIFMT_CBP_CFP) == 0) {
 		dev_err(dev, "unsupported rate %u\n", rate);
 		return -EINVAL;
 	} else {
@@ -243,7 +243,7 @@ static int botic_hw_params(struct snd_pcm_substream *substream,
 		return ret;
 	}
 
-	if ((dai_format & SND_SOC_DAIFMT_CBM_CFM) != 0) {
+	if ((dai_format & SND_SOC_DAIFMT_CBP_CFP) != 0) {
 		dev_dbg(dev, "slave mode...\n");
 		return 0;
 	}

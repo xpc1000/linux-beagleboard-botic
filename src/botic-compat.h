@@ -34,6 +34,12 @@
 #define SND_SOC_DAIFMT_DIT	8
 #endif
 
+/* clock provider/consumer names; the old master/slave names went away in 7.x */
+#ifndef SND_SOC_DAIFMT_CBC_CFC
+#define SND_SOC_DAIFMT_CBC_CFC	SND_SOC_DAIFMT_CBS_CFS
+#define SND_SOC_DAIFMT_CBP_CFP	SND_SOC_DAIFMT_CBM_CFM
+#endif
+
 /*
  * Since 6.0 the McASP (like every CPU DAI) reads the clock provider bits of
  * set_fmt() from its own point of view (BP_FP = "I drive BCLK and LRCLK"),

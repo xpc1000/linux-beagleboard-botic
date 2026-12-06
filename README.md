@@ -65,8 +65,10 @@ MPD 0.23 (software mixer) and upmpdcli, controlled by BubbleUPnP.
 * Not tested yet: DSD, S/PDIF output (`serconfig` `S`), the SABRE32 overlay
   (ES9018), the `-ti-arm32` kernels, Debian 13.
 
-Build checks: no warnings with `W=1` against `v6.12.34-ti-arm32-r12`, linked
-against the full kernel `Module.symvers`. Both overlays apply with
+Build checks: no warnings with `W=1` against `v6.12.34-ti-arm32-r12` and
+mainline `v7.3.5` (the base of `7.3.5-bone12` on the Debian 13 Trixie Base
+image), linked against the full kernel `Module.symvers` (no unresolved symbols).
+On 7.x the McASP driver gained separate TX/RX clocking; the patcher handles both. Both overlays apply with
 `fdtoverlay` to `am335x-boneblack-uboot.dtb` and `am335x-boneblack-uboot-univ.dtb`.
 
 ## 1. Prepare the BeagleBone
